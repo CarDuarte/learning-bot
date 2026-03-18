@@ -1,0 +1,312 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>AI Study Kit</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 1000px;
+        margin: 40px auto;
+        padding: 0 16px;
+      }
+      header {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .muted {
+        color: #555;
+      }
+      .error {
+        color: #b00020;
+        white-space: pre-wrap;
+        background: #fff5f5;
+        padding: 12px;
+        border: 1px solid #ffd0d0;
+        border-radius: 8px;
+      }
+      .card {
+        background: #f7f7f9;
+        padding: 12px 14px;
+        border-radius: 10px;
+        margin: 12px 0;
+      }
+      h1 {
+        margin: 10px 0 6px;
+      }
+      h2 {
+        margin: 18px 0 8px;
+      }
+      h3 {
+        margin: 14px 0 8px;
+      }
+      ul {
+        margin: 6px 0 12px 20px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+      @media (min-width: 900px) {
+        .grid {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+      .term {
+        font-weight: 700;
+      }
+      .pillbar {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 10px 0 0;
+      }
+      .pill {
+        background: #e9e9ef;
+        padding: 6px 10px;
+        border-radius: 999px;
+        font-size: 13px;
+      }
+      .flashcard {
+        background: #fff;
+        border: 1px solid #e2e2ea;
+        border-radius: 10px;
+        padding: 12px;
+      }
+      .flashcard .q {
+        font-weight: 700;
+      }
+      button {
+        cursor: pointer;
+      }
+      .btn {
+        padding: 8px 12px;
+        border-radius: 8px;
+        border: 1px solid #ccc;
+        background: #fff;
+      }
+      .btn-primary {
+        border-color: #0b57d0;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      details {
+        background: #fff;
+        border: 1px solid #e2e2ea;
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      details > summary {
+        cursor: pointer;
+        font-weight: 700;
+      }
+      code {
+        background: #eee;
+        padding: 2px 6px;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <header>
+      <div>
+        <div class="muted">Upload a PDF and generate a study kit.</div>
+      </div>
+    </header>
+
+    <form id="f" class="row" style="margin-top: 14px">
+      <input type="file" id="file" accept="application/pdf" />
+      <button class="btn btn-primary" type="submit">Generate</button>
+      <span id="status" class="muted"></span>
+    </form>
+
+    <div id="err" class="error" style="display: none; margin-top: 12px"></div>
+    <div id="app" style="margin-top: 18px"></div>
+
+    <script>
+      const form = document.getElementById("f");
+      const fileEl = document.getElementById("file");
+      const statusEl = document.getElementById("status");
+      const errEl = document.getElementById("err");
+      const appEl = document.getElementById("app");
+
+      function escapeHtml(s) {
+        return String(s).replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      }
+
+      function clearUI() {
+        errEl.style.display = "none";
+        errEl.textContent = "";
+        appEl.innerHTML = "";
+      }
+
+      function renderKit(kit) {
+        const overviewItems = (kit.overview || [])
+          .map((x) => `<li>${escapeHtml(x)}</li>`)
+          .join("");
+
+        const sections = (kit.sections || [])
+          .map(
+            (s) => `
+          <details>
+            <summary>${escapeHtml(s.heading)}</summary>
+            <ul>${(s.summary || []).map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>
+          </details>
+        `,
+          )
+          .join("");
+
+        const keyTerms = (kit.key_terms || [])
+          .map(
+            (t) => `
+          <div class="card">
+            <div class="term">${escapeHtml(t.term)}</div>
+            <div>${escapeHtml(t.definition)}</div>
+          </div>
+        `,
+          )
+          .join("");
+
+        const flashcards = (kit.flashcards || [])
+          .map(
+            (c, idx) => `
+          <div class="flashcard">
+            <div class="q">Q${idx + 1}. ${escapeHtml(c.q)}</div>
+            <button class="btn" data-reveal="${idx}">Reveal answer</button>
+            <div id="a-${idx}" style="display:none; margin-top:10px;"><strong>A:</strong> ${escapeHtml(c.a)}</div>
+          </div>
+        `,
+          )
+          .join("");
+
+        const mcq = (kit.quiz?.mcq || [])
+          .map(
+            (q, i) => `
+          <div class="card">
+            <div><strong>${i + 1}. ${escapeHtml(q.q)}</strong></div>
+            <ol type="A">
+              ${(q.choices || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("")}
+            </ol>
+            <details>
+              <summary>Show answer</summary>
+              <div><strong>Answer:</strong> ${String.fromCharCode(65 + (q.answer_index ?? 0))}</div>
+              <div class="muted">${escapeHtml(q.explanation || "")}</div>
+            </details>
+          </div>
+        `,
+          )
+          .join("");
+
+        const shortAns = (kit.quiz?.short_answer || [])
+          .map(
+            (q, i) => `
+          <div class="card">
+            <div><strong>${i + 1}. ${escapeHtml(q.q)}</strong></div>
+            <details>
+              <summary>Show ideal answer</summary>
+              <div>${escapeHtml(q.ideal_answer || "")}</div>
+            </details>
+          </div>
+        `,
+          )
+          .join("");
+
+        appEl.innerHTML = `
+          <h1>${escapeHtml(kit.title || "Study Kit")}</h1>
+
+          <div class="pillbar">
+            <span class="pill">${(kit.flashcards || []).length} flashcards</span>
+            <span class="pill">${(kit.key_terms || []).length} key terms</span>
+            <span class="pill">${(kit.quiz?.mcq || []).length} MCQ</span>
+            <span class="pill">${(kit.quiz?.short_answer || []).length} short answers</span>
+          </div>
+
+          <h2>Overview</h2>
+          <div class="card"><ul>${overviewItems}</ul></div>
+
+          <h2>Section summaries</h2>
+          <div class="grid">${sections}</div>
+
+          <h2>Key terms</h2>
+          <div class="grid">${keyTerms}</div>
+
+          <h2>Flashcards</h2>
+          <div class="grid">${flashcards}</div>
+
+          <h2>Practice quiz</h2>
+          <h3>Multiple choice</h3>
+          ${mcq}
+          <h3>Short answer</h3>
+          ${shortAns}
+        `;
+
+        // Flashcard reveal handlers
+        appEl.querySelectorAll("button[data-reveal]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const i = btn.getAttribute("data-reveal");
+            const a = document.getElementById(`a-${i}`);
+            const isHidden = a.style.display === "none";
+            a.style.display = isHidden ? "block" : "none";
+            btn.textContent = isHidden ? "Hide answer" : "Reveal answer";
+          });
+        });
+      }
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        clearUI();
+
+        const file = fileEl.files?.[0];
+        if (!file) {
+          errEl.style.display = "block";
+          errEl.textContent = "Pick a PDF first.";
+          return;
+        }
+
+        const fd = new FormData();
+        fd.append("file", file);
+
+        statusEl.textContent = "Generating...";
+        try {
+          const res = await fetch("/api/study-kit", {
+            method: "POST",
+            body: fd,
+          });
+          const text = await res.text();
+
+          if (!res.ok) {
+            errEl.style.display = "block";
+            errEl.textContent = text;
+            statusEl.textContent = "Error";
+            return;
+          }
+
+          const kit = JSON.parse(text);
+          renderKit(kit);
+          statusEl.textContent = "Done";
+        } catch (err) {
+          errEl.style.display = "block";
+          errEl.textContent = String(err);
+          statusEl.textContent = "Error";
+        }
+      });
+    </script>
+  </body>
+</html>
